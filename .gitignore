@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Entornos
+.env
+.venv/
+venv/
+
+# VS Code
+.vscode/
+
+# Dataset
+data/
+
+# Logs
+*.log
+
+# Sistema
+.DS_Store
+Thumbs.db
