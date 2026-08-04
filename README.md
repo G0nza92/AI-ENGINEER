@@ -1,53 +1,58 @@
 # Medical AI Assistant
 
-Sistema RAG desarrollado como proyecto final de **AI Engineering**.
+Sistema de **Retrieval-Augmented Generation (RAG)** desarrollado como proyecto final de **AI Engineering**.
 
-El proyecto implementa un sistema de Inteligencia Artificial preparado para producción, utilizando recuperación semántica, re-ranking, un agente cíclico con LangGraph, observabilidad mediante LangSmith y Arize Phoenix, y un adaptador MCP para exponer herramientas externas. :contentReference[oaicite:0]{index=0}
+El proyecto implementa un sistema de Inteligencia Artificial preparado para producción utilizando recuperación híbrida (Dense Retrieval + BM25), re-ranking, un agente cíclico con LangGraph, observabilidad mediante LangSmith y Arize Phoenix, despliegue con Docker y Kubernetes, y un servidor MCP para exponer herramientas externas.
 
 ---
 
 # Objetivo
 
-Construir un asistente médico capaz de responder preguntas utilizando artículos científicos de **PubMed**, combinando Retrieval-Augmented Generation (RAG) con un agente basado en LangGraph.
+Construir un asistente médico capaz de responder preguntas utilizando artículos científicos de **PubMed**.
 
-El sistema recupera información desde una base vectorial, prioriza los documentos mediante re-ranking y genera respuestas utilizando un modelo de lenguaje (LLM). :contentReference[oaicite:1]{index=1}
+El sistema recupera información desde una base vectorial, combina recuperación semántica y léxica, prioriza los documentos mediante un re-ranker y genera respuestas utilizando un modelo de lenguaje (LLM).
 
 ---
 
-# Arquitectura general
+# Arquitectura General
 
 ```
-Usuario
-    │
-    ▼
-main.py
-    │
-    ▼
-pipeline.py
-    │
-    ▼
-MedicalAIAgent
-    │
-    ▼
-LangGraph
-    │
-    ├───────────────┐
-    ▼               │
-Retrieval           │
-    ▼               │
-Re-ranking          │
-    ▼               │
-Construcción        │
-de contexto         │
-    ▼               │
-LLM                 │
-    ▼               │
-Evaluación          │
-    │               │
-    └──── Retry ◄───┘
-    │
-    ▼
-Respuesta final
+                             Usuario
+                                │
+                                ▼
+                           main.py
+                                │
+                                ▼
+                          pipeline.py
+                                │
+                                ▼
+                        MedicalAIAgent
+                                │
+                                ▼
+                           LangGraph
+                                │
+                                ▼
+                            Consulta
+                                │
+               ┌────────────────┴────────────────┐
+               ▼                                 ▼
+      Dense Retrieval                     BM25 Retrieval
+          (Qdrant)                          (Léxico)
+               └──────────────┬───────────────┘
+                              ▼
+                 Reciprocal Rank Fusion (RRF)
+                              ▼
+                     CrossEncoder Re-ranking
+                              ▼
+                    Construcción de contexto
+                              ▼
+                       Gemini (LLM)
+                              ▼
+                  Evaluación de respuesta
+                              │
+                     Retry (si es necesario)
+                              ▼
+                     Respuesta final
 ```
 
 ---
@@ -86,6 +91,7 @@ Medical_AI_Assistant/
 - Sentence Transformers
 - CrossEncoder (MS MARCO)
 - Qdrant
+- BM25
 - LangSmith
 - Arize Phoenix
 - OpenTelemetry
@@ -99,62 +105,84 @@ Medical_AI_Assistant/
 
 ## Retrieval
 
-- Base vectorial Qdrant
-- Embeddings Sentence Transformers
-- Recuperación semántica
+El sistema implementa **búsqueda híbrida**, combinando dos estrategias de recuperación:
+
+- Dense Retrieval mediante embeddings y Qdrant.
+- Recuperación léxica mediante BM25.
+- Fusión de resultados mediante Reciprocal Rank Fusion (RRF).
+- Selección final mediante CrossEncoder.
+
+Esta estrategia mejora la cobertura de documentos recuperados y aumenta la precisión del contexto enviado al LLM.
 
 ---
 
 ## Ranking
 
-Re-ranking mediante:
+Re-ranking implementado mediante:
 
 ```
 cross-encoder/ms-marco-MiniLM-L-6-v2
 ```
 
+Su función es ordenar los documentos recuperados antes de construir el contexto final.
+
 ---
 
 ## Orquestación
 
-Implementada utilizando:
+Implementada mediante:
 
 - LangChain
+
+Responsabilidades:
+
+- Construcción del contexto.
+- Comunicación con el LLM.
+- Gestión del prompt.
 
 ---
 
 ## Agente
 
-Implementado mediante:
+Implementado mediante LangGraph.
 
-- LangGraph
-
-Flujo del agente:
+El agente implementa un ciclo iterativo que:
 
 ```
 Retrieval
-    ↓
+      ↓
 Re-ranking
-    ↓
-Contexto
-    ↓
+      ↓
+Context Builder
+      ↓
 LLM
-    ↓
+      ↓
 Evaluación
-    ↓
-Retry (si es necesario)
+      ↓
+Retry (si corresponde)
 ```
+
+Cuando la respuesta utiliza conocimiento externo al contexto recuperado, el agente incrementa el Top-K y realiza un nuevo ciclo.
 
 ---
 
 ## Observabilidad
 
-Implementada mediante:
+El proyecto integra:
 
-- ✅ LangSmith
-- ✅ Arize Phoenix (OpenTelemetry)
+- LangSmith
+- Arize Phoenix (OpenTelemetry)
 
-Permite visualizar la ejecución completa del pipeline, las llamadas al modelo, tiempos de ejecución y trazabilidad del agente.
+Se monitorean:
+
+- ejecución completa del pipeline
+- tiempos de Retrieval
+- tiempos de Re-ranking
+- tiempos del LLM
+- trazabilidad del agente
+- errores
+- reintentos
+- latencia
 
 ---
 
@@ -179,8 +207,15 @@ El proyecto incluye:
 - Dockerfile
 - Kubernetes Deployment
 - Kubernetes Service
+- Kubernetes Secrets
 
-Los archivos de despliegue están preparados para ejecutarse en un entorno con Docker Engine y un clúster Kubernetes configurado.
+El Deployment incorpora:
+
+- startupProbe
+- readinessProbe
+- livenessProbe
+
+Los secretos se administran mediante Kubernetes Secrets evitando almacenar credenciales dentro del Deployment.
 
 ---
 
@@ -208,7 +243,7 @@ pip install -r requirements.txt
 
 # Variables de entorno
 
-Crear un archivo `.env`:
+Crear un archivo `.env`
 
 ```env
 GEMINI_API_KEY=
@@ -235,28 +270,112 @@ python main.py
 
 # Pruebas
 
-Grafo:
+Grafo
 
 ```bash
-python test/test_graph.py
+python -m test.test_graph
 ```
 
-Servidor MCP:
+Servidor MCP
 
 ```bash
-python test/test_mcp.py
+python -m test.test_mcp
 ```
 
-Prueba del LLM:
+LLM
 
 ```bash
-python test/test_llm.py
+python -m test.test_llm
 ```
 
-Prueba de Gemini:
+Gemini
 
 ```bash
-python test/test_gemini.py
+python -m test.test_gemini
+```
+
+---
+
+# Métricas operacionales
+
+El sistema registra métricas mediante LangSmith y Arize Phoenix.
+
+## Métricas
+
+| Métrica | Descripción |
+|----------|-------------|
+| Latencia total | Tiempo completo del pipeline |
+| Latencia Retrieval | Tiempo de recuperación desde Qdrant |
+| Latencia Re-ranking | Tiempo del CrossEncoder |
+| Latencia LLM | Tiempo de generación |
+| Error Rate | Errores durante la ejecución |
+| Retry Count | Cantidad de ciclos del agente |
+| Top-K Final | Documentos utilizados |
+| Uso de conocimiento externo | Detección de respuestas fuera del contexto |
+| CPU y Memoria | Recursos definidos en Kubernetes |
+
+---
+
+# SLOs
+
+| Objetivo | Valor |
+|----------|-------|
+| Disponibilidad MCP | ≥ 99 % |
+| Ejecuciones exitosas | ≥ 95 % |
+| Latencia total p95 | < 30 s |
+| Retrieval p95 | < 5 s |
+| Re-ranking p95 | < 5 s |
+| Error Rate LLM | < 5 % |
+| Máximo de retries | 2 |
+| Respuestas fuera del contexto | < 10 % |
+
+---
+
+# Runbooks
+
+## Error 429 Gemini
+
+- verificar cuota
+- revisar API Key
+- esperar recuperación de cuota
+- consultar trazas
+
+## Error 503
+
+- verificar conectividad
+- revisar LangSmith
+- permitir reintentos
+
+## Error Qdrant
+
+- verificar colección
+- comprobar embeddings
+- ejecutar nuevamente la ingesta
+
+## Kubernetes
+
+- verificar Pods
+- revisar logs
+- validar readinessProbe
+- validar livenessProbe
+- validar startupProbe
+- comprobar Secrets
+
+## Observabilidad
+
+- revisar API Keys
+- validar endpoints
+- verificar proyectos
+- ejecutar consulta de prueba
+
+## MCP
+
+- verificar servidor
+- validar transporte
+- ejecutar:
+
+```bash
+python -m test.test_mcp
 ```
 
 ---
@@ -265,8 +384,10 @@ python test/test_gemini.py
 
 | Componente | Estado |
 |------------|--------|
-| Retrieval | ✅ |
-| Ranking | ✅ |
+| Dense Retrieval | ✅ |
+| BM25 Retrieval | ✅ |
+| Reciprocal Rank Fusion | ✅ |
+| Re-ranking | ✅ |
 | LangChain | ✅ |
 | LangGraph | ✅ |
 | MCP | ✅ |
@@ -274,6 +395,8 @@ python test/test_gemini.py
 | Arize Phoenix | ✅ |
 | Docker | ✅ |
 | Kubernetes | ✅ |
+| Kubernetes Secrets | ✅ |
+| Health Checks | ✅ |
 
 ---
 
@@ -281,6 +404,18 @@ python test/test_gemini.py
 
 **Gonzalo Matos**
 
-Proyecto desarrollado como trabajo final de la asignatura **AI Engineering**.
+Proyecto desarrollado como trabajo final de **AI Engineering**.
 
-El repositorio implementa una arquitectura modular basada en Retrieval-Augmented Generation (RAG), LangChain, LangGraph, Model Context Protocol (MCP) y herramientas de observabilidad para sistemas de IA en producción.
+El sistema implementa una arquitectura modular preparada para producción basada en:
+
+- Retrieval-Augmented Generation (RAG)
+- Hybrid Search
+- LangChain
+- LangGraph
+- Qdrant
+- CrossEncoder
+- MCP
+- LangSmith
+- Arize Phoenix
+- Docker
+- Kubernetes

@@ -40,7 +40,9 @@ def create_collection(client: QdrantClient) -> None:
         ),
     )
 
-    print(f"Colección '{COLLECTION_NAME}' creada correctamente.")
+    print(
+        f"Colección '{COLLECTION_NAME}' creada correctamente."
+    )
 
 
 def upsert_documents(
@@ -55,7 +57,11 @@ def upsert_documents(
 
     points = []
 
-    for idx, vector, payload in zip(ids, vectors, payloads):
+    for idx, vector, payload in zip(
+        ids,
+        vectors,
+        payloads,
+    ):
         points.append(
             PointStruct(
                 id=idx,
@@ -69,7 +75,57 @@ def upsert_documents(
         points=points,
     )
 
-    print(f"{len(points)} documentos almacenados correctamente.")
+    print(
+        f"{len(points)} documentos almacenados correctamente."
+    )
+
+
+def get_all_documents(
+    client: QdrantClient,
+) -> list[dict]:
+    """
+    Recupera todos los documentos y sus identificadores
+    desde Qdrant.
+
+    Se utiliza para construir el índice léxico BM25.
+    """
+
+    documents = []
+    offset = None
+
+    while True:
+
+        points, next_offset = client.scroll(
+            collection_name=COLLECTION_NAME,
+            limit=100,
+            offset=offset,
+            with_payload=True,
+            with_vectors=False,
+        )
+
+        for point in points:
+
+            if not point.payload:
+                continue
+
+            text = point.payload.get("text")
+
+            if not text:
+                continue
+
+            documents.append(
+                {
+                    "id": str(point.id),
+                    "text": text,
+                }
+            )
+
+        if next_offset is None:
+            break
+
+        offset = next_offset
+
+    return documents
 
 
 if __name__ == "__main__":

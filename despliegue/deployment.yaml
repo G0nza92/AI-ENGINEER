@@ -39,6 +39,33 @@ spec:
             - name: MCP_PORT
               value: "8000"
 
+          envFrom:
+            - secretRef:
+                name: medical-ai-secrets
+
+          startupProbe:
+            tcpSocket:
+              port: mcp-http
+            periodSeconds: 10
+            failureThreshold: 18
+            timeoutSeconds: 2
+
+          readinessProbe:
+            tcpSocket:
+              port: mcp-http
+            periodSeconds: 10
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 2
+
+          livenessProbe:
+            tcpSocket:
+              port: mcp-http
+            periodSeconds: 20
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 2
+
           resources:
             requests:
               cpu: "500m"
